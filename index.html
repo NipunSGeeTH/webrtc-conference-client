@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WebRTC Conference</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,7 +21,10 @@
       <!-- Video Grid -->
       <div class="videos-container">
         <div id="videosGrid" class="videos-grid">
-          <video id="localVideo" autoplay muted playsinline></video>
+          <div class="video-wrapper local-video">
+            <video id="localVideo" autoplay muted playsinline></video>
+            <div class="video-label">You (Local)</div>
+          </div>
         </div>
       </div>
 
