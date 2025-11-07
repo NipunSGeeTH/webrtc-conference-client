@@ -467,11 +467,19 @@ async function startVideoSharing() {
     // Create video element for virtual user
     createRemoteVideoElement(STATE.videoShareUserId, videoShareName);
     
-    // Display local video stream in the virtual user's video element
+    // Display local video stream in BOTH places:
+    // 1. In the virtual user's video element (for the grid)
     const videoElement = document.getElementById(`video-${STATE.videoShareUserId}`);
     if (videoElement) {
       videoElement.srcObject = STATE.videoStream;
       console.log('   → Attached video stream to virtual user element');
+    }
+    
+    // 2. In the local video area (so you see your own camera)
+    const localVideo = document.getElementById('localVideo');
+    if (localVideo) {
+      localVideo.srcObject = STATE.videoStream;
+      console.log('   → Attached video stream to local video area');
     }
     
     // Handle user stopping video via browser UI
@@ -576,6 +584,14 @@ async function stopVideoSharing() {
     STATE.videoShareUserId = null;
   }
   
+  // Clear local video area
+  const localVideo = document.getElementById('localVideo');
+  if (localVideo) {
+    localVideo.pause();
+    localVideo.srcObject = null;
+    console.log('   → Cleared local video area');
+  }
+  
   // Update UI
   document.getElementById('shareVideoBtn').textContent = 'Share Video';
   
@@ -639,6 +655,14 @@ async function handleVideoTrackEnded() {
     removeRemoteVideoElement(STATE.videoShareUserId);
     
     STATE.videoShareUserId = null;
+  }
+  
+  // Clear local video area
+  const localVideo = document.getElementById('localVideo');
+  if (localVideo) {
+    localVideo.pause();
+    localVideo.srcObject = null;
+    console.log('   → Cleared local video area');
   }
   
   // Update UI
