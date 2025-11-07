@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebRTC Conference</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>WebRTC Conference</h1>
+      <div class="room-info">
+        <span id="roomName">Loading...</span>
+        <span id="userCount" class="user-count">Users: 0</span>
+      </div>
+    </div>
+
+    <div class="main-content">
+      <!-- Video Grid -->
+      <div class="videos-container">
+        <div id="videosGrid" class="videos-grid">
+          <video id="localVideo" autoplay muted playsinline></video>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls">
+        <button id="toggleAudioBtn" class="control-btn audio-on">Audio On</button>
+        <button id="toggleVideoBtn" class="control-btn video-on">Video On</button>
+        <button id="shareScreenBtn" class="control-btn">Share Screen</button>
+        <button id="leaveRoomBtn" class="control-btn leave">Leave Room</button>
+      </div>
+
+      <!-- Users List -->
+      <div class="users-panel">
+        <h3>Participants</h3>
+        <div id="usersList" class="users-list">
+          <div class="user-item local">
+            <span>You</span>
+            <span id="localUsername" class="username">...</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

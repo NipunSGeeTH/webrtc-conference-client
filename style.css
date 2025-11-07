@@ -1,0 +1,265 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background-color: #1a1a1a;
+  color: white;
+  overflow: hidden;
+}
+
+.container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.header {
+  background-color: #222;
+  padding: 15px 20px;
+  border-bottom: 1px solid #333;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.header h1 {
+  font-size: 20px;
+}
+
+.room-info {
+  display: flex;
+  gap: 20px;
+  font-size: 13px;
+  color: #aaa;
+}
+
+.room-info span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.user-count {
+  background-color: #333;
+  padding: 3px 8px;
+  border-radius: 3px;
+}
+
+.main-content {
+  display: flex;
+  flex: 1;
+  gap: 0;
+  overflow: hidden;
+}
+
+.videos-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background-color: #000;
+}
+
+.videos-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+  padding: 15px;
+  overflow: auto;
+}
+
+video {
+  width: 100%;
+  height: 100%;
+  background-color: #000;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.video-wrapper {
+  position: relative;
+  background-color: #111;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.video-label {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background-color: rgba(0, 0, 0, 0.7);
+  padding: 4px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  z-index: 10;
+}
+
+.controls {
+  background-color: #222;
+  padding: 15px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  border-top: 1px solid #333;
+}
+
+.control-btn {
+  padding: 10px 15px;
+  background-color: #333;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: bold;
+  transition: background-color 0.3s;
+}
+
+.control-btn:hover {
+  background-color: #444;
+}
+
+.control-btn.audio-on {
+  background-color: #28a745;
+}
+
+.control-btn.audio-off {
+  background-color: #dc3545;
+}
+
+.control-btn.video-on {
+  background-color: #28a745;
+}
+
+.control-btn.video-off {
+  background-color: #dc3545;
+}
+
+.control-btn.leave {
+  background-color: #dc3545;
+}
+
+.control-btn.leave:hover {
+  background-color: #c82333;
+}
+
+.users-panel {
+  width: 200px;
+  background-color: #222;
+  border-left: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.users-panel h3 {
+  padding: 12px;
+  font-size: 13px;
+  border-bottom: 1px solid #333;
+  background-color: #1a1a1a;
+}
+
+.users-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.user-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid #333;
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.user-item.local {
+  background-color: #1a3a1a;
+}
+
+.user-item.remote {
+  background-color: #2a2a2a;
+}
+
+.username {
+  color: #aaa;
+  font-size: 11px;
+}
+
+.user-status {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 5px;
+  background-color: #28a745;
+}
+
+/* Scrollbar styling */
+.users-list::-webkit-scrollbar,
+.videos-grid::-webkit-scrollbar {
+  width: 6px;
+}
+
+.users-list::-webkit-scrollbar-track,
+.videos-grid::-webkit-scrollbar-track {
+  background: #222;
+}
+
+.users-list::-webkit-scrollbar-thumb,
+.videos-grid::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 3px;
+}
+
+.users-list::-webkit-scrollbar-thumb:hover,
+.videos-grid::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+@media (max-width: 800px) {
+  .users-panel {
+    width: 150px;
+  }
+
+  .videos-grid {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+
+  .control-btn {
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 600px) {
+  .main-content {
+    flex-direction: column;
+  }
+
+  .videos-container {
+    flex: 0.7;
+  }
+
+  .users-panel {
+    width: 100%;
+    height: 100px;
+    border-left: none;
+    border-top: 1px solid #333;
+  }
+
+  .users-list {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .user-item {
+    min-width: 100px;
+  }
+}
