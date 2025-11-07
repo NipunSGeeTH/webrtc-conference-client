@@ -30,13 +30,15 @@ window.addEventListener('load', async () => {
   }
 
   document.getElementById('localUsername').textContent = username;
-  initializeSocket();
   
-  // Initialize media but don't block room join if it fails
+  // Initialize media BEFORE connecting to socket
+  // This ensures we have tracks ready before joining the room
   await initializeMedia().catch(err => {
     console.error('Media initialization failed, continuing anyway:', err);
   });
   
+  // Now connect to socket and join room
+  initializeSocket();
   setupEventListeners();
 });
 
@@ -53,10 +55,25 @@ function initializeSocket() {
     document.getElementById('roomName').textContent = data.roomName;
     updateUserCount(data.totalUsers);
     
-    // Connect to existing users
+    // Add all existing users to list and create video placeholders for them
     data.existingUsers.forEach(user => {
       addUserToList(user.id, user.username);
+      // Create placeholder video tiles for all existing users
+      addRemoteVideoPlaceholder(user.id, user.username);
     });
+    
+    // If anyone is already screen sharing, request them to send new offer (with slight delay)
+    if (data.screenSharers && data.screenSharers.length > 0) {
+      console.log('Screen sharing detected from:', data.screenSharers);
+      setTimeout(() => {
+        data.screenSharers.forEach(screenSharerId => {
+          socket.emit('request-renegotiation', {
+            targetUserId: screenSharerId,
+            requesterUsername: username
+          });
+        });
+      }, 500);
+    }
   });
 
   socket.on('user-joined', (data) => {
@@ -64,8 +81,29 @@ function initializeSocket() {
     addUserToList(data.userId, data.username);
     updateUserCount(data.totalUsers);
     
-    // Create offer for new user (even if we don't have local stream)
-    createAndSendOffer(data.userId);
+    // IMPORTANT: Add video tile to grid IMMEDIATELY, even before peer connection
+    // This ensures all users appear in the grid regardless of media state
+    addRemoteVideoPlaceholder(data.userId, data.username);
+    
+    // Create peer connection and send offer to new user
+    // This is received by everyone EXCEPT the new user
+    // So the new user will receive this offer and send answer back
+    setTimeout(async () => {
+      const peerConnection = createPeerConnection(data.userId, data.username);
+      
+      try {
+        const offer = await peerConnection.createOffer();
+        await peerConnection.setLocalDescription(offer);
+        
+        socket.emit('offer', {
+          targetUserId: data.userId,
+          offer: peerConnection.localDescription
+        });
+        console.log('Sent offer to new user:', data.username, 'Screen sharing active:', isScreenSharing);
+      } catch (err) {
+        console.error('Error creating offer for new user:', err);
+      }
+    }, 100);
   });
 
   socket.on('user-left', (data) => {
@@ -82,7 +120,7 @@ function initializeSocket() {
   });
 
   socket.on('offer', async (data) => {
-    console.log('Received offer from:', data.offererId);
+    console.log('Received offer from:', data.offererId, 'offerer username:', data.offererUsername);
     
     if (!peerConnections.has(data.offererId)) {
       createPeerConnection(data.offererId, data.offererUsername);
@@ -98,6 +136,37 @@ function initializeSocket() {
       targetUserId: data.offererId,
       answer: peerConnection.localDescription
     });
+    
+    // After receiving offer and setting remote description, update remote video display
+    // This ensures track changes are reflected immediately
+    setTimeout(() => {
+      const receivers = peerConnection.getReceivers();
+      receivers.forEach(receiver => {
+        if (receiver.track && receiver.track.kind === 'video') {
+          updateRemoteVideoDisplay(data.offererId, data.offererUsername);
+        }
+      });
+    }, 200);
+    
+    // If we're currently screen sharing or have video enabled, immediately renegotiate back
+    // This ensures new users see our screen/video immediately instead of frozen frames
+    if (isScreenSharing || videoEnabled) {
+      console.log('Immediately renegotiating with new/rejoining user:', data.offererUsername);
+      setTimeout(async () => {
+        try {
+          const renegotiateOffer = await peerConnection.createOffer({ iceRestart: false });
+          await peerConnection.setLocalDescription(renegotiateOffer);
+          
+          socket.emit('offer', {
+            targetUserId: data.offererId,
+            offer: peerConnection.localDescription
+          });
+          console.log('Sent immediate renegotiation offer to:', data.offererId);
+        } catch (err) {
+          console.error('Error sending immediate renegotiation offer:', err);
+        }
+      }, 300);
+    }
   });
 
   socket.on('answer', async (data) => {
@@ -106,6 +175,17 @@ function initializeSocket() {
     if (peerConnections.has(data.answererId)) {
       const peerConnection = peerConnections.get(data.answererId);
       await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
+      
+      // After setting remote description, update remote video displays
+      // This ensures any track changes are reflected immediately
+      setTimeout(() => {
+        const receivers = peerConnection.getReceivers();
+        receivers.forEach(receiver => {
+          if (receiver.track && receiver.track.kind === 'video') {
+            updateRemoteVideoDisplay(data.answererId, 'Remote User');
+          }
+        });
+      }, 200);
     }
   });
 
@@ -127,6 +207,46 @@ function initializeSocket() {
   socket.on('error', (error) => {
     console.error('Socket error:', error);
     alert('Connection error: ' + error);
+  });
+
+  // Listen for user state updates (audio/video/screen share changes)
+  socket.on('user-state-updated', (data) => {
+    console.log('User state updated:', data.username, '- screen share:', data.isScreenSharing, 'video:', data.videoEnabled, 'audio:', data.audioEnabled);
+    
+    // When someone starts/stops screen sharing, request them to send us new offer
+    if (peerConnections.has(data.userId)) {
+      console.log('Requesting renegotiation from:', data.username);
+      // Send a request for them to renegotiate
+      socket.emit('request-renegotiation', {
+        targetUserId: data.userId,
+        requesterUsername: username
+      });
+    }
+  });
+
+  socket.on('request-renegotiation', async (data) => {
+    console.log('Renegotiation requested by:', data.requesterUsername, '(ID: ' + data.targetUserId + ')');
+    
+    // Get the peer connection for the requester
+    const peerConnection = peerConnections.get(data.targetUserId);
+    if (!peerConnection) {
+      console.warn('No peer connection found for user:', data.targetUserId);
+      return;
+    }
+    
+    try {
+      // Create new offer with current stream state
+      const offer = await peerConnection.createOffer({ iceRestart: false });
+      await peerConnection.setLocalDescription(offer);
+      
+      socket.emit('offer', {
+        targetUserId: data.targetUserId,
+        offer: peerConnection.localDescription
+      });
+      console.log('Sent renegotiation offer to:', data.targetUserId);
+    } catch (err) {
+      console.error('Error renegotiating:', err);
+    }
   });
 }
 
@@ -188,11 +308,11 @@ function createPeerConnection(userId, userName) {
     console.log('Total tracks in stream:', allTracks.length);
     
     allTracks.forEach((track, index) => {
-      if (track && !track.muted) {
+      if (track) {
         peerConnection.addTrack(track, streamToUse);
         console.log(`✓ Track ${index}: ${track.kind}, enabled: ${track.enabled}, id: ${track.id}`);
       } else {
-        console.warn(`⚠️ Track ${index} is ${track ? 'muted' : 'null'}`);
+        console.warn(`⚠️ Track ${index} is null`);
       }
     });
     
@@ -219,6 +339,27 @@ function createPeerConnection(userId, userName) {
       streams: event.streams.length,
       user: userName
     });
+    
+    // When track is added/changed
+    if (event.track.kind === 'video') {
+      // Listen for track end event
+      event.track.onended = () => {
+        console.log('Video track ended for', userName);
+        updateRemoteVideoDisplay(userId, userName);
+      };
+      
+      // Also listen for mute/unmute events
+      event.track.onmute = () => {
+        console.log('Video track muted for', userName);
+        updateRemoteVideoDisplay(userId, userName);
+      };
+      
+      event.track.onunmute = () => {
+        console.log('Video track unmuted for', userName);
+        updateRemoteVideoDisplay(userId, userName);
+      };
+    }
+    
     addRemoteVideo(userId, event.streams[0], userName);
   };
   
@@ -245,15 +386,16 @@ async function createAndSendOffer(userId) {
   });
 }
 
-function addRemoteVideo(userId, stream, userName) {
-  console.log('addRemoteVideo called for', userName, '- stream tracks:', stream ? stream.getTracks().map(t => t.kind).join(', ') : 'null');
+function addRemoteVideoPlaceholder(userId, userName) {
+  console.log('addRemoteVideoPlaceholder called for', userName);
   
+  // Check if placeholder already exists
   let videoWrapper = document.getElementById(`video-wrapper-${userId}`);
   
   if (!videoWrapper) {
     videoWrapper = document.createElement('div');
     videoWrapper.id = `video-wrapper-${userId}`;
-    videoWrapper.className = 'video-wrapper';
+    videoWrapper.className = 'video-wrapper remote-video-placeholder';
     
     const video = document.createElement('video');
     video.id = `video-${userId}`;
@@ -264,27 +406,115 @@ function addRemoteVideo(userId, stream, userName) {
     label.className = 'video-label';
     label.textContent = userName || 'Remote User';
     
+    // Add placeholder overlay for users without video
+    const placeholder = document.createElement('div');
+    placeholder.id = `placeholder-${userId}`;
+    placeholder.className = 'video-placeholder-overlay';
+    placeholder.innerHTML = `<div class="placeholder-content"><span>${userName}</span><div class="placeholder-spinner"></div></div>`;
+    
     videoWrapper.appendChild(video);
+    videoWrapper.appendChild(placeholder);
     videoWrapper.appendChild(label);
     document.getElementById('videosGrid').appendChild(videoWrapper);
-    console.log('Created video element for', userName);
+    console.log('Created video placeholder for', userName);
     
     // Add fullscreen click listener
     videoWrapper.addEventListener('click', () => enterFullscreen(videoWrapper));
   }
+}
+
+function addRemoteVideo(userId, stream, userName) {
+  console.log('addRemoteVideo called for', userName, '- stream tracks:', stream ? stream.getTracks().map(t => `${t.kind}(${t.enabled?'enabled':'disabled'})`).join(', ') : 'null');
+  
+  let videoWrapper = document.getElementById(`video-wrapper-${userId}`);
+  
+  // If placeholder doesn't exist, create it first
+  if (!videoWrapper) {
+    addRemoteVideoPlaceholder(userId, userName);
+    videoWrapper = document.getElementById(`video-wrapper-${userId}`);
+  }
   
   const video = document.getElementById(`video-${userId}`);
-  video.srcObject = stream;
+  const placeholder = document.getElementById(`placeholder-${userId}`);
+  
+  // Check if stream has video tracks that are enabled
+  const videoTracks = stream ? stream.getVideoTracks() : [];
+  const hasEnabledVideoTracks = videoTracks.length > 0 && videoTracks.some(t => t.enabled);
+  
+  if (hasEnabledVideoTracks) {
+    // There are enabled video tracks, set the stream and hide placeholder
+    video.srcObject = stream;
+    
+    if (placeholder) {
+      // Hide placeholder once video has data
+      video.onloadedmetadata = () => {
+        placeholder.style.display = 'none';
+        console.log('Video loaded for', userName, '- hiding placeholder');
+      };
+      
+      // Fallback: hide placeholder after 2 seconds
+      setTimeout(() => {
+        if (placeholder && placeholder.style.display !== 'none') {
+          console.log('Hiding placeholder for', userName, 'via timeout');
+          placeholder.style.display = 'none';
+        }
+      }, 2000);
+    }
+  } else {
+    // No enabled video tracks, clear video and show placeholder
+    video.srcObject = null;
+    if (placeholder) {
+      placeholder.style.display = 'block';
+      console.log('No enabled video tracks for', userName, '(total tracks:', videoTracks.length, ') - showing placeholder');
+    }
+  }
   
   // Debug: check if video is playing
   setTimeout(() => {
-    console.log(`Video for ${userName}:`, {
-      hasStream: !!video.srcObject,
-      tracks: video.srcObject ? video.srcObject.getTracks().length : 0,
-      videoReady: video.readyState,
-      networkState: video.networkState
-    });
+    if (video && video.srcObject) {
+      const tracks = video.srcObject.getTracks();
+      const videoTracks = video.srcObject.getVideoTracks();
+      console.log(`Video for ${userName}:`, {
+        hasStream: !!video.srcObject,
+        totalTracks: tracks.length,
+        videoTracks: videoTracks.length,
+        videoEnabled: videoTracks.some(t => t.enabled),
+        videoReady: video.readyState,
+        networkState: video.networkState
+      });
+    }
   }, 1000);
+}
+
+function updateRemoteVideoDisplay(userId, userName) {
+  // Called when a track ends or mute state changes
+  const video = document.getElementById(`video-${userId}`);
+  const placeholder = document.getElementById(`placeholder-${userId}`);
+  
+  if (video && video.srcObject) {
+    const videoTracks = video.srcObject.getVideoTracks();
+    
+    // Check if there are enabled video tracks
+    const hasEnabledVideoTracks = videoTracks.some(track => track.enabled && track.readyState === 'live');
+    
+    if (videoTracks.length === 0 || !hasEnabledVideoTracks) {
+      // No video tracks or all tracks are disabled/ended, clear and show placeholder
+      console.log('No enabled video tracks for', userName, '- showing placeholder');
+      console.log('Track count:', videoTracks.length, 'Enabled:', videoTracks.filter(t => t.enabled).length);
+      
+      video.srcObject = null;
+      if (placeholder) {
+        placeholder.style.display = 'block';
+        console.log('Video track ended/disabled for', userName, '- showing placeholder');
+      }
+    } else {
+      // Has enabled video tracks
+      if (placeholder) {
+        placeholder.style.display = 'none';
+        console.log('Video track enabled for', userName, '- hiding placeholder');
+      }
+    }
+  }
 }
 
 function removeRemoteVideo(userId) {
@@ -345,6 +575,19 @@ function toggleAudio() {
   
   btn.textContent = audioEnabled ? 'Audio On' : 'Audio Off';
   btn.className = audioEnabled ? 'control-btn audio-on' : 'control-btn audio-off';
+  
+  // Broadcast audio state change to all users in room
+  socket.emit('state-changed', {
+    roomId: roomId,
+    userId: socket.id,
+    username: username,
+    audioEnabled: audioEnabled,
+    videoEnabled: videoEnabled,
+    isScreenSharing: isScreenSharing
+  });
+  
+  // Renegotiate all peer connections to send updated tracks
+  renegotiateAllConnections();
 }
 
 function toggleVideo() {
@@ -359,6 +602,59 @@ function toggleVideo() {
   
   btn.textContent = videoEnabled ? 'Video On' : 'Video Off';
   btn.className = videoEnabled ? 'control-btn video-on' : 'control-btn video-off';
+  
+  // Broadcast video state change to all users in room
+  socket.emit('state-changed', {
+    roomId: roomId,
+    userId: socket.id,
+    username: username,
+    audioEnabled: audioEnabled,
+    videoEnabled: videoEnabled,
+    isScreenSharing: isScreenSharing
+  });
+  
+  // Renegotiate all peer connections to send updated tracks
+  renegotiateAllConnections();
+}
+
+// Renegotiate all peer connections
+async function renegotiateAllConnections() {
+  for (const [userId, peerConnection] of peerConnections.entries()) {
+    try {
+      const offer = await peerConnection.createOffer({ iceRestart: false });
+      await peerConnection.setLocalDescription(offer);
+      
+      socket.emit('offer', {
+        targetUserId: userId,
+        offer: peerConnection.localDescription
+      });
+      console.log('Sent renegotiation offer to:', userId);
+    } catch (err) {
+      console.error('Error renegotiating with user:', userId, err);
+    }
+  }
+  
+  // After renegotiation, update remote video displays in case tracks changed
+  // This helps when video/screen share state changes
+  setTimeout(() => {
+    peerConnections.forEach((peerConnection, userId) => {
+      const receivers = peerConnection.getReceivers();
+      receivers.forEach(receiver => {
+        if (receiver.track && receiver.track.kind === 'video') {
+          // Get the video element to find the user name
+          const usersList = document.getElementById('usersList');
+          let userName = 'Remote User';
+          const userItem = usersList.querySelector(`[id="user-item-${userId}"]`);
+          if (userItem) {
+            userName = userItem.querySelector('span:last-child')?.textContent || 'Remote User';
+          }
+          
+          // Update the remote video display based on current track state
+          updateRemoteVideoDisplay(userId, userName);
+        }
+      });
+    });
+  }, 100);
 }
 
 async function shareScreen() {
@@ -369,15 +665,6 @@ async function shareScreen() {
     if (isScreenSharing) {
       // Stop screen sharing - go back to camera
       console.log('Stopping screen share, switching back to camera');
-      const videoTrack = localStream.getVideoTracks()[0];
-      
-      if (!videoTrack) {
-        console.error('No video track in local stream');
-        return;
-      }
-      
-      // Update local video display
-      document.getElementById('localVideo').srcObject = localStream;
       
       // Stop all screen tracks
       if (screenStream) {
@@ -385,15 +672,39 @@ async function shareScreen() {
         screenStream = null;
       }
       
-      // Update all peer connections
-      for (const [userId, peerConnection] of peerConnections.entries()) {
-        const sender = peerConnection.getSenders().find(s => s.track?.kind === 'video');
-        if (sender) {
-          try {
-            await sender.replaceTrack(videoTrack);
-            console.log('Replaced track for user:', userId);
-          } catch (err) {
-            console.error('Error replacing track for', userId, err);
+      const videoTrack = localStream ? localStream.getVideoTracks()[0] : null;
+      
+      if (videoTrack) {
+        // Update local video display
+        document.getElementById('localVideo').srcObject = localStream;
+        
+        // Update all peer connections
+        for (const [userId, peerConnection] of peerConnections.entries()) {
+          const sender = peerConnection.getSenders().find(s => s.track?.kind === 'video');
+          if (sender) {
+            try {
+              await sender.replaceTrack(videoTrack);
+              console.log('Replaced track for user:', userId);
+            } catch (err) {
+              console.error('Error replacing track for', userId, err);
+            }
+          }
+        }
+      } else {
+        console.log('No camera available, just stopping screen share');
+        // Clear local video display
+        document.getElementById('localVideo').srcObject = null;
+        
+        // Even without camera, we need to remove the screen track from all connections
+        for (const [userId, peerConnection] of peerConnections.entries()) {
+          const sender = peerConnection.getSenders().find(s => s.track?.kind === 'video');
+          if (sender) {
+            try {
+              await sender.replaceTrack(null);
+              console.log('Removed video track for user:', userId);
+            } catch (err) {
+              console.error('Error removing track for', userId, err);
+            }
           }
         }
       }
@@ -415,6 +726,19 @@ async function shareScreen() {
       
       isScreenSharing = false;
       document.getElementById('shareScreenBtn').textContent = 'Share Screen';
+      
+      // Broadcast screen share state change
+      socket.emit('state-changed', {
+        roomId: roomId,
+        userId: socket.id,
+        username: username,
+        audioEnabled: audioEnabled,
+        videoEnabled: videoEnabled,
+        isScreenSharing: isScreenSharing
+      });
+      
+      // Renegotiate all peer connections
+      renegotiateAllConnections();
       return;
     }
 
@@ -437,8 +761,89 @@ async function shareScreen() {
     const localVideoWrapper = document.getElementById('localVideo').parentElement;
     localVideoWrapper.style.display = 'block';
     
+    // Set up handler for when user stops sharing screen (via browser dialog or Stop button)
+    screenTrack.onended = async () => {
+      console.log('Screen track ended, switching back to camera');
+      const videoTrack = localStream ? localStream.getVideoTracks()[0] : null;
+      
+      if (videoTrack) {
+        // Switch back to camera
+        document.getElementById('localVideo').srcObject = localStream;
+      } else {
+        // Clear local video if no camera
+        document.getElementById('localVideo').srcObject = null;
+      }
+      
+      // Restore layout
+      const videosGrid = document.getElementById('videosGrid');
+      videosGrid.style.display = 'grid';
+      videosGrid.style.gridTemplateColumns = 'repeat(auto-fit, minmax(300px, 1fr))';
+      videosGrid.style.padding = '15px';
+      videosGrid.style.backgroundColor = '';
+      
+      const localVideoWrapper = document.getElementById('localVideo').parentElement;
+      localVideoWrapper.style.display = 'block';
+      
+      // Show remote videos again
+      document.querySelectorAll('[id^="video-wrapper-"]').forEach(wrapper => {
+        wrapper.style.display = 'block';
+      });
+      
+      // Stop all screen tracks
+      if (screenStream) {
+        screenStream.getTracks().forEach(track => track.stop());
+        screenStream = null;
+      }
+      
+      // Replace tracks back to camera or remove them
+      const trackReplacementPromises = [];
+      if (videoTrack) {
+        for (const [userId, peerConnection] of peerConnections.entries()) {
+          const sender = peerConnection.getSenders().find(s => s.track?.kind === 'video');
+          if (sender) {
+            trackReplacementPromises.push(
+              sender.replaceTrack(videoTrack)
+                .then(() => {
+                  console.log('Restored camera for user:', userId);
+                })
+                .catch(err => {
+                  console.error('Error restoring camera for', userId, err);
+                })
+            );
+          }
+        }
+      } else {
+        // Remove video tracks if no camera
+        for (const [userId, peerConnection] of peerConnections.entries()) {
+          const sender = peerConnection.getSenders().find(s => s.track?.kind === 'video');
+          if (sender) {
+            trackReplacementPromises.push(
+              sender.replaceTrack(null)
+                .then(() => {
+                  console.log('Removed video track for user:', userId);
+                })
+                .catch(err => {
+                  console.error('Error removing track for', userId, err);
+                })
+            );
+          }
+        }
+      }
+      
+      // Wait for all replacements
+      await Promise.all(trackReplacementPromises);
+      
+      isScreenSharing = false;
+      document.getElementById('shareScreenBtn').textContent = 'Share Screen';
+      
+      // Renegotiate to notify others
+      await renegotiateAllConnections();
+    };
+    
     // Replace video track for ALL peer connections
     console.log('Updating', peerConnections.size, 'peer connections');
+    const trackReplacementPromises = [];
+    
     for (const [userId, peerConnection] of peerConnections.entries()) {
       console.log('Checking peer connection for user:', userId);
       const senders = peerConnection.getSenders();
@@ -446,66 +851,51 @@ async function shareScreen() {
       
       const sender = senders.find(s => s.track?.kind === 'video');
       if (sender) {
-        try {
-          await sender.replaceTrack(screenTrack);
-          console.log('Successfully replaced track for user:', userId);
-        } catch (err) {
-          console.error('Error replacing track for', userId, err);
-        }
+        trackReplacementPromises.push(
+          sender.replaceTrack(screenTrack)
+            .then(() => {
+              console.log('Successfully replaced track for user:', userId);
+            })
+            .catch(err => {
+              console.error('Error replacing track for', userId, err);
+            })
+        );
       } else {
-        console.warn('No video sender found for user:', userId);
+        // No video sender exists, so add the screen track as a new sender
+        trackReplacementPromises.push(
+          Promise.resolve()
+            .then(() => {
+              peerConnection.addTrack(screenTrack, screenStream);
+              console.log('Added screen track as new sender for user:', userId);
+            })
+            .catch(err => {
+              console.error('Error adding screen track for', userId, err);
+            })
+        );
       }
     }
     
-    // When user stops sharing screen (via browser dialog or Stop button)
-    screenTrack.onended = async () => {
-      console.log('Screen track ended, switching back to camera');
-      const videoTrack = localStream.getVideoTracks()[0];
-      
-      if (videoTrack) {
-        // Switch back to camera
-        document.getElementById('localVideo').srcObject = localStream;
-        
-        // Restore layout
-        const videosGrid = document.getElementById('videosGrid');
-        videosGrid.style.display = 'grid';
-        videosGrid.style.gridTemplateColumns = 'repeat(auto-fit, minmax(300px, 1fr))';
-        videosGrid.style.padding = '15px';
-        videosGrid.style.backgroundColor = '';
-        
-        const localVideoWrapper = document.getElementById('localVideo').parentElement;
-        localVideoWrapper.style.display = 'block';
-        
-        // Show remote videos again
-        document.querySelectorAll('[id^="video-wrapper-"]').forEach(wrapper => {
-          wrapper.style.display = 'block';
-        });
-        
-        // Stop all screen tracks
-        if (screenStream) {
-          screenStream.getTracks().forEach(track => track.stop());
-          screenStream = null;
-        }
-        
-        for (const [userId, peerConnection] of peerConnections.entries()) {
-          const sender = peerConnection.getSenders().find(s => s.track?.kind === 'video');
-          if (sender) {
-            try {
-              await sender.replaceTrack(videoTrack);
-              console.log('Restored camera for user:', userId);
-            } catch (err) {
-              console.error('Error restoring camera for', userId, err);
-            }
-          }
-        }
-      }
-      isScreenSharing = false;
-      document.getElementById('shareScreenBtn').textContent = 'Share Screen';
-    };
+    // Wait for all track replacements to complete
+    await Promise.all(trackReplacementPromises);
+    console.log('All track replacements completed');
     
     isScreenSharing = true;
     document.getElementById('shareScreenBtn').textContent = 'Stop Sharing';
     console.log('Screen share started successfully');
+    
+    // Broadcast screen share state change
+    socket.emit('state-changed', {
+      roomId: roomId,
+      userId: socket.id,
+      username: username,
+      audioEnabled: audioEnabled,
+      videoEnabled: videoEnabled,
+      isScreenSharing: isScreenSharing
+    });
+    
+    // NOW renegotiate with all tracks in place
+    await renegotiateAllConnections();
+    console.log('Renegotiation completed, all users should see screen share now');
   } catch (error) {
     console.error('Error sharing screen:', error);
     if (error.name !== 'NotAllowedError') {
