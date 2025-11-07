@@ -15,11 +15,14 @@ export const STATE = {
   localStream: null,
   screenStream: null,
   audioStream: null,
+  videoStream: null,
   peerConnections: new Map(),
   roomId: null,
   username: null,
   audioEnabled: true,
   videoEnabled: true,
   isScreenSharing: false,
-  isAudioSharing: false
+  isAudioSharing: false,
+  isVideoSharing: false,
+  videoShareUserId: null // Virtual user ID for video share
 };

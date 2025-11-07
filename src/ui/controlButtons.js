@@ -1,10 +1,11 @@
 import { STATE } from '../core/config.js';
-import { shareScreen, shareAudio } from '../media/mediaManager.js';
+import { shareScreen, shareAudio, shareVideo } from '../media/mediaManager.js';
 import { setupVideoDisplayControls } from './displayManager.js';
 
 export function setupEventListeners() {
   document.getElementById('shareScreenBtn').addEventListener('click', shareScreen);
   document.getElementById('shareAudioBtn').addEventListener('click', shareAudio);
+  document.getElementById('shareVideoBtn').addEventListener('click', shareVideo);
   document.getElementById('leaveRoomBtn').addEventListener('click', leaveRoom);
   
   const toggleAudioBtn = document.getElementById('toggleAudioBtn');
@@ -30,6 +31,10 @@ export function leaveRoom() {
   
   if (STATE.audioStream) {
     STATE.audioStream.getTracks().forEach(track => track.stop());
+  }
+  
+  if (STATE.videoStream) {
+    STATE.videoStream.getTracks().forEach(track => track.stop());
   }
   
   if (STATE.socket) {
