@@ -492,19 +492,18 @@ async function startVideoSharing() {
     STATE.isVideoSharing = true;
     document.getElementById('shareVideoBtn').textContent = 'Stop Video';
     
-    // Notify server of state change
-    console.log('   → Broadcasting state change to server...');
-    STATE.socket.emit('state-changed', {
+    // Register virtual user with server so it persists
+    console.log('   → Registering virtual user with server...');
+    STATE.socket.emit('virtual-user-join', {
       roomId: STATE.roomId,
-      userId: STATE.socket.id,
-      username: STATE.username,
-      isVideoSharing: true,
-      videoShareUserId: STATE.videoShareUserId
+      virtualUserId: STATE.videoShareUserId,
+      virtualUsername: videoShareName,
+      parentUserId: STATE.socket.id
     });
     
-    // Wait for server to process state change
-    console.log('   → Waiting for server state update...');
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // Wait for server to register virtual user
+    console.log('   → Waiting for virtual user to be registered...');
+    await new Promise(resolve => setTimeout(resolve, 300));
     
     // Add video track to all peer connections
     console.log('   → Adding video tracks to peer connections...');
@@ -581,6 +580,15 @@ async function stopVideoSharing() {
     removeUserFromList(STATE.videoShareUserId);
     removeRemoteVideoElement(STATE.videoShareUserId);
     
+    // Notify server that virtual user is leaving
+    console.log('   → Unregistering virtual user from server...');
+    STATE.socket.emit('virtual-user-leave', {
+      roomId: STATE.roomId,
+      virtualUserId: STATE.videoShareUserId,
+      virtualUsername: `${STATE.username} (Video)`,
+      parentUserId: STATE.socket.id
+    });
+    
     STATE.videoShareUserId = null;
   }
   
@@ -653,6 +661,15 @@ async function handleVideoTrackEnded() {
     
     removeUserFromList(STATE.videoShareUserId);
     removeRemoteVideoElement(STATE.videoShareUserId);
+    
+    // Notify server that virtual user is leaving
+    console.log('   → Unregistering virtual user from server...');
+    STATE.socket.emit('virtual-user-leave', {
+      roomId: STATE.roomId,
+      virtualUserId: STATE.videoShareUserId,
+      virtualUsername: `${STATE.username} (Video)`,
+      parentUserId: STATE.socket.id
+    });
     
     STATE.videoShareUserId = null;
   }
