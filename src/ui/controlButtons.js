@@ -1,0 +1,31 @@
+import { STATE } from '../core/config.js';
+import { shareScreen } from '../media/mediaManager.js';
+
+export function setupEventListeners() {
+  document.getElementById('shareScreenBtn').addEventListener('click', shareScreen);
+  document.getElementById('leaveRoomBtn').addEventListener('click', leaveRoom);
+  
+  const toggleAudioBtn = document.getElementById('toggleAudioBtn');
+  const toggleVideoBtn = document.getElementById('toggleVideoBtn');
+  if (toggleAudioBtn) toggleAudioBtn.style.display = 'none';
+  if (toggleVideoBtn) toggleVideoBtn.style.display = 'none';
+}
+
+export function leaveRoom() {
+  STATE.peerConnections.forEach(pc => pc.close());
+  STATE.peerConnections.clear();
+  
+  if (STATE.localStream) {
+    STATE.localStream.getTracks().forEach(track => track.stop());
+  }
+  
+  if (STATE.screenStream) {
+    STATE.screenStream.getTracks().forEach(track => track.stop());
+  }
+  
+  if (STATE.socket) {
+    STATE.socket.disconnect();
+  }
+  
+  window.location.href = '../discovery-web/index.html';
+}
