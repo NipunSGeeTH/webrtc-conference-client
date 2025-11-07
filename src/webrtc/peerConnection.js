@@ -1,30 +1,29 @@
 import { STATE, CONFIG } from '../core/config.js';
-import { addRemoteVideo } from '../ui/videoManager.js';
+import { addRemoteVideo, clearRemoteVideo } from '../ui/videoManager.js';
 
 export function createPeerConnection(userId, userName) {
+  console.log('🔗 CREATE peer connection for:', userName, userId);
+  
   const peerConnection = new RTCPeerConnection(CONFIG.ICE_SERVERS);
   
-  console.log('=== Creating Peer Connection ===');
-  console.log('For user:', userName);
-  console.log('isScreenSharing:', STATE.isScreenSharing);
-  console.log('screenStream exists:', !!STATE.screenStream);
-  
+  // Add local tracks to the connection
   const streamToUse = STATE.isScreenSharing && STATE.screenStream ? STATE.screenStream : STATE.localStream;
   
   if (streamToUse) {
-    const allTracks = streamToUse.getTracks();
-    console.log('Total tracks in stream:', allTracks.length);
+    const tracks = streamToUse.getTracks();
+    console.log('   → Adding', tracks.length, 'local track(s)');
     
-    allTracks.forEach((track, index) => {
+    tracks.forEach((track, index) => {
       if (track) {
         peerConnection.addTrack(track, streamToUse);
-        console.log(`✓ Track ${index}: ${track.kind}, enabled: ${track.enabled}`);
+        console.log(`     Added track ${index}:`, track.kind);
       }
     });
   } else {
-    console.warn('❌ No stream available when creating peer connection');
+    console.log('   → No local stream to add');
   }
   
+  // ICE candidates
   peerConnection.onicecandidate = (event) => {
     if (event.candidate) {
       STATE.socket.emit('ice-candidate', {
@@ -34,29 +33,67 @@ export function createPeerConnection(userId, userName) {
     }
   };
   
+  // CRITICAL: When remote track arrives
   peerConnection.ontrack = (event) => {
-    console.log('🎬 ontrack event:', {
-      kind: event.track.kind,
-      enabled: event.track.enabled,
-      user: userName
-    });
+    console.log('📥 REMOTE TRACK received from', userName, ':', event.track.kind);
+    console.log('   → readyState:', event.track.readyState, 'enabled:', event.track.enabled);
     
-    addRemoteVideo(userId, event.streams[0], userName);
+    // Always handle video tracks immediately
+    if (event.track.kind === 'video') {
+      console.log('   → Attaching remote video stream immediately...');
+      // Ensure we pass the stream and attach it ASAP
+      const stream = event.streams[0];
+      if (stream) {
+        addRemoteVideo(userId, stream, userName);
+      } else {
+        console.warn('   ✗ No stream in ontrack event');
+      }
+    }
+  };
+  
+  // CRITICAL: When remote track is removed
+  peerConnection.onremovetrack = (event) => {
+    console.log('🔴 REMOTE TRACK REMOVED from', userName, ':', event.track.kind);
+    
+    if (event.track.kind === 'video') {
+      console.log('   → Calling clearRemoteVideo immediately...');
+      clearRemoteVideo(userId, userName);
+      
+      // Force a UI update with a small delay to ensure DOM has updated
+      setTimeout(() => {
+        console.log('   → Verifying video is cleared...');
+        const video = document.getElementById(`video-${userId}`);
+        if (video && video.srcObject) {
+          console.warn('   ⚠️  Video still has srcObject after clearRemoteVideo! Force clearing...');
+          video.pause();
+          video.srcObject = null;
+          const placeholder = document.getElementById(`placeholder-${userId}`);
+          if (placeholder) {
+            placeholder.style.display = 'flex';
+          }
+        }
+      }, 50);
+    }
   };
   
   peerConnection.onconnectionstatechange = () => {
-    console.log(`Connection state with ${userName}:`, peerConnection.connectionState);
+    console.log('🔗 Connection state with', userName, ':', peerConnection.connectionState);
   };
   
   STATE.peerConnections.set(userId, peerConnection);
-  console.log('✓ Peer connection created for:', userName);
-  console.log('========================\n');
+  console.log('   ✓ Peer connection created and stored');
+  
   return peerConnection;
 }
 
 export async function renegotiateAllConnections() {
+  console.log('🔄 RENEGOTIATE: Starting with', STATE.peerConnections.size, 'peer(s)');
+  console.log('   → isScreenSharing:', STATE.isScreenSharing);
+  console.log('   → screenStream:', !!STATE.screenStream);
+  
   for (const [userId, peerConnection] of STATE.peerConnections.entries()) {
     try {
+      console.log('   → Renegotiating with:', userId);
       const offer = await peerConnection.createOffer({ iceRestart: false });
       await peerConnection.setLocalDescription(offer);
       
@@ -64,9 +101,12 @@ export async function renegotiateAllConnections() {
         targetUserId: userId,
         offer: peerConnection.localDescription
       });
-      console.log('Sent renegotiation offer to:', userId);
+      
+      console.log('   ✓ Sent offer to:', userId);
     } catch (err) {
-      console.error('Error renegotiating with user:', userId, err);
+      console.error('   ✗ Error renegotiating with', userId, ':', err);
     }
   }
+  
+  console.log('🔄 RENEGOTIATE: Complete');
 }
