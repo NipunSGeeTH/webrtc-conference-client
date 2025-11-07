@@ -44,6 +44,100 @@ export function createRemoteVideoElement(userId, userName) {
   label.className = 'video-label';
   label.textContent = userName;
   
+  // Create display control buttons
+  const controlsBar = document.createElement('div');
+  controlsBar.className = 'video-controls-bar';
+  controlsBar.style.cssText = `
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0));
+    padding: 15px 10px 10px 10px;
+    display: flex;
+    gap: 5px;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.2s;
+    z-index: 10;
+  `;
+  
+  // Fullscreen button
+  const fullscreenBtn = document.createElement('button');
+  fullscreenBtn.title = 'Fullscreen (or double-click)';
+  fullscreenBtn.innerHTML = '🖥️';
+  fullscreenBtn.style.cssText = `
+    padding: 6px 10px;
+    background-color: rgba(40, 167, 69, 0.8);
+    border: none;
+    border-radius: 3px;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+    transition: background-color 0.2s;
+  `;
+  fullscreenBtn.addEventListener('mouseover', () => fullscreenBtn.style.backgroundColor = 'rgba(40, 167, 69, 1)');
+  fullscreenBtn.addEventListener('mouseout', () => fullscreenBtn.style.backgroundColor = 'rgba(40, 167, 69, 0.8)');
+  fullscreenBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleVideoFullscreen(videoWrapper);
+  });
+  
+  // Maximize button (make bigger in grid)
+  const maximizeBtn = document.createElement('button');
+  maximizeBtn.title = 'Maximize';
+  maximizeBtn.innerHTML = '▢';
+  maximizeBtn.style.cssText = `
+    padding: 6px 10px;
+    background-color: rgba(40, 167, 69, 0.8);
+    border: none;
+    border-radius: 3px;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+    transition: background-color 0.2s;
+  `;
+  maximizeBtn.addEventListener('mouseover', () => maximizeBtn.style.backgroundColor = 'rgba(40, 167, 69, 1)');
+  maximizeBtn.addEventListener('mouseout', () => maximizeBtn.style.backgroundColor = 'rgba(40, 167, 69, 0.8)');
+  maximizeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleVideoMaximize(videoWrapper);
+  });
+  
+  // Spotlight button
+  const spotlightBtn = document.createElement('button');
+  spotlightBtn.title = 'Spotlight View';
+  spotlightBtn.innerHTML = '📍';
+  spotlightBtn.style.cssText = `
+    padding: 6px 10px;
+    background-color: rgba(40, 167, 69, 0.8);
+    border: none;
+    border-radius: 3px;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+    transition: background-color 0.2s;
+  `;
+  spotlightBtn.addEventListener('mouseover', () => spotlightBtn.style.backgroundColor = 'rgba(40, 167, 69, 1)');
+  spotlightBtn.addEventListener('mouseout', () => spotlightBtn.style.backgroundColor = 'rgba(40, 167, 69, 0.8)');
+  spotlightBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setVideoSpotlight(videoWrapper);
+  });
+  
+  controlsBar.appendChild(fullscreenBtn);
+  controlsBar.appendChild(maximizeBtn);
+  controlsBar.appendChild(spotlightBtn);
+  
+  // Show controls on hover
+  videoWrapper.addEventListener('mouseover', () => {
+    controlsBar.style.opacity = '1';
+  });
+  
+  videoWrapper.addEventListener('mouseout', () => {
+    controlsBar.style.opacity = '0';
+  });
+  
   // Create placeholder (shown when no active video)
   const placeholder = document.createElement('div');
   placeholder.id = `placeholder-${userId}`;
@@ -65,6 +159,7 @@ export function createRemoteVideoElement(userId, userName) {
   videoWrapper.appendChild(video);
   videoWrapper.appendChild(placeholder);
   videoWrapper.appendChild(label);
+  videoWrapper.appendChild(controlsBar);
   
   // Add to grid
   const videosGrid = document.getElementById('videosGrid');
@@ -296,4 +391,218 @@ export function removeRemoteVideoElement(userId) {
   userVideoTracks.delete(userId);
   
   console.log('   ✓ Video element removed');
+}
+
+/**
+ * Toggle fullscreen for a video
+ */
+function toggleVideoFullscreen(videoWrapper) {
+  const videoId = videoWrapper.id;
+  console.log('🖥️ Toggling fullscreen for:', videoId);
+  
+  // Check if already fullscreen
+  if (videoWrapper.classList.contains('video-fullscreen-active')) {
+    exitVideoFullscreen(videoWrapper);
+  } else {
+    enterVideoFullscreen(videoWrapper);
+  }
+}
+
+/**
+ * Enter fullscreen mode for a video
+ */
+function enterVideoFullscreen(videoWrapper) {
+  console.log('🖥️ Entering fullscreen');
+  
+  // Exit any existing fullscreen
+  const existing = document.querySelector('.video-fullscreen-active');
+  if (existing && existing !== videoWrapper) {
+    exitVideoFullscreen(existing);
+  }
+  
+  // Create fullscreen overlay (the full black background)
+  const overlay = document.createElement('div');
+  overlay.id = 'videoFullscreenOverlay';
+  overlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #000;
+    z-index: 9999;
+  `;
+  document.body.appendChild(overlay);
+  
+  // Create fullscreen container
+  const container = document.createElement('div');
+  container.id = 'videoFullscreenContainer';
+  container.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #000;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  `;
+  
+  // Get the video element from wrapper
+  const video = videoWrapper.querySelector('video');
+  if (!video || !video.srcObject) {
+    console.warn('   ✗ Video element or stream not found');
+    return;
+  }
+  
+  // Create new video element for fullscreen
+  const fsVideo = document.createElement('video');
+  fsVideo.style.cssText = `
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background-color: #000;
+  `;
+  fsVideo.srcObject = video.srcObject;
+  fsVideo.autoplay = true;
+  fsVideo.muted = video.muted;
+  fsVideo.play().catch(err => console.warn('Could not autoplay in fullscreen:', err));
+  
+  container.appendChild(fsVideo);
+  
+  // Add exit button
+  const exitBtn = document.createElement('button');
+  exitBtn.innerHTML = '✕ ESC to Exit';
+  exitBtn.style.cssText = `
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    padding: 12px 20px;
+    background-color: rgba(40, 167, 69, 0.9);
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: bold;
+    z-index: 10002;
+    transition: background-color 0.2s;
+  `;
+  exitBtn.addEventListener('mouseover', () => exitBtn.style.backgroundColor = 'rgba(40, 167, 69, 1)');
+  exitBtn.addEventListener('mouseout', () => exitBtn.style.backgroundColor = 'rgba(40, 167, 69, 0.9)');
+  exitBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    exitVideoFullscreen(videoWrapper);
+  });
+  container.appendChild(exitBtn);
+  
+  // Click outside video to exit
+  container.addEventListener('click', (e) => {
+    if (e.target === container || e.target === fsVideo) {
+      exitVideoFullscreen(videoWrapper);
+    }
+  });
+  
+  // ESC key to exit
+  const escapeHandler = (e) => {
+    if (e.key === 'Escape') {
+      console.log('📌 ESC pressed - exiting fullscreen');
+      exitVideoFullscreen(videoWrapper);
+    }
+  };
+  window.videoFullscreenEscapeHandler = escapeHandler;
+  document.addEventListener('keydown', escapeHandler);
+  
+  document.body.appendChild(container);
+  
+  console.log('✓ Fullscreen entered');
+}
+
+/**
+ * Exit fullscreen mode
+ */
+function exitVideoFullscreen(videoWrapper) {
+  console.log('🖥️ Exiting fullscreen');
+  
+  videoWrapper.classList.remove('video-fullscreen-active');
+  
+  // Remove fullscreen container
+  const container = document.getElementById('videoFullscreenContainer');
+  if (container) {
+    const fsVideo = container.querySelector('video');
+    if (fsVideo) {
+      fsVideo.pause();
+      fsVideo.srcObject = null;
+    }
+    container.remove();
+  }
+  
+  // Remove fullscreen overlay
+  const overlay = document.getElementById('videoFullscreenOverlay');
+  if (overlay) {
+    overlay.remove();
+  }
+  
+  // Remove escape handler
+  if (window.videoFullscreenEscapeHandler) {
+    document.removeEventListener('keydown', window.videoFullscreenEscapeHandler);
+    window.videoFullscreenEscapeHandler = null;
+  }
+  
+  console.log('✓ Exited fullscreen');
+}
+
+/**
+ * Toggle maximize for a video (make it larger in grid)
+ */
+function toggleVideoMaximize(videoWrapper) {
+  console.log('▢ Toggling maximize');
+  
+  if (videoWrapper.classList.contains('video-maximized')) {
+    videoWrapper.classList.remove('video-maximized');
+    videoWrapper.style.gridColumn = 'auto';
+    videoWrapper.style.gridRow = 'auto';
+  } else {
+    // Remove maximize from other videos
+    document.querySelectorAll('.video-maximized').forEach(v => {
+      v.classList.remove('video-maximized');
+      v.style.gridColumn = 'auto';
+      v.style.gridRow = 'auto';
+    });
+    
+    videoWrapper.classList.add('video-maximized');
+    videoWrapper.style.gridColumn = 'span 2';
+    videoWrapper.style.gridRow = 'span 2';
+  }
+}
+
+/**
+ * Set spotlight mode for a video
+ */
+function setVideoSpotlight(videoWrapper) {
+  console.log('📍 Setting spotlight mode');
+  
+  const videosGrid = document.getElementById('videosGrid');
+  
+  // Remove existing spotlight
+  const existingSpotlight = document.querySelector('.video-spotlight');
+  if (existingSpotlight && existingSpotlight !== videoWrapper) {
+    existingSpotlight.classList.remove('video-spotlight');
+    existingSpotlight.style.gridColumn = 'auto';
+    existingSpotlight.style.gridRow = 'auto';
+  }
+  
+  if (videoWrapper.classList.contains('video-spotlight')) {
+    videoWrapper.classList.remove('video-spotlight');
+    videoWrapper.style.gridColumn = 'auto';
+    videoWrapper.style.gridRow = 'auto';
+  } else {
+    videoWrapper.classList.add('video-spotlight');
+    videoWrapper.style.gridColumn = '1 / -1';
+    videoWrapper.style.gridRow = '1';
+    videoWrapper.style.minHeight = '60vh';
+  }
 }

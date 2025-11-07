@@ -357,6 +357,71 @@ video {
   background: #555;
 }
 
+/* Fullscreen and Display Modes */
+#fullscreenContainer {
+  animation: fadeIn 0.3s ease-in-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.spotlight-container {
+  animation: slideIn 0.3s ease-in-out;
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#videoContextMenu {
+  animation: popIn 0.15s ease-out;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Video wrapper enhancements for display modes */
+.video-wrapper {
+  transition: all 0.2s ease;
+}
+
+.video-wrapper.fullscreen-active {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 999;
+  border-radius: 0;
+}
+
+/* Spotlight mode adjustments */
+.spotlight-container .video-wrapper {
+  border: 2px solid #28a745;
+  box-shadow: 0 0 20px rgba(40, 167, 69, 0.5);
+}
+
 @media (max-width: 800px) {
   .users-panel {
     width: 150px;
@@ -395,5 +460,58 @@ video {
 
   .user-item {
     min-width: 100px;
+  }
+}
+
+/* Video Display Controls */
+.video-controls-bar {
+  animation: slideUpFade 0.2s ease-out;
+}
+
+@keyframes slideUpFade {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Fullscreen state */
+.video-fullscreen-active {
+  position: fixed !important;
+  top: 0;
+  left: 0;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 10000 !important;
+  border-radius: 0 !important;
+}
+
+/* Maximized state in grid */
+.video-maximized {
+  box-shadow: 0 0 20px rgba(40, 167, 69, 0.6);
+  border: 2px solid rgba(40, 167, 69, 0.4);
+}
+
+/* Spotlight state */
+.video-spotlight {
+  box-shadow: 0 0 25px rgba(40, 167, 69, 0.8);
+  border: 2px solid rgba(40, 167, 69, 0.6);
+  background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(40, 167, 69, 0.1));
+}
+
+#videoFullscreenContainer {
+  animation: fadeInFullscreen 0.3s ease-out;
+}
+
+@keyframes fadeInFullscreen {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }

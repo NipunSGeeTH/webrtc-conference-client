@@ -1,5 +1,6 @@
 import { STATE } from '../core/config.js';
 import { shareScreen } from '../media/mediaManager.js';
+import { setupVideoDisplayControls } from './displayManager.js';
 
 export function setupEventListeners() {
   document.getElementById('shareScreenBtn').addEventListener('click', shareScreen);
@@ -9,6 +10,9 @@ export function setupEventListeners() {
   const toggleVideoBtn = document.getElementById('toggleVideoBtn');
   if (toggleAudioBtn) toggleAudioBtn.style.display = 'none';
   if (toggleVideoBtn) toggleVideoBtn.style.display = 'none';
+  
+  // Setup video display controls (fullscreen, spotlight, grid)
+  setupVideoDisplayControls();
 }
 
 export function leaveRoom() {
