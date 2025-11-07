@@ -14,10 +14,12 @@ export const STATE = {
   socket: null,
   localStream: null,
   screenStream: null,
+  audioStream: null,
   peerConnections: new Map(),
   roomId: null,
   username: null,
   audioEnabled: true,
   videoEnabled: true,
-  isScreenSharing: false
+  isScreenSharing: false,
+  isAudioSharing: false
 };
