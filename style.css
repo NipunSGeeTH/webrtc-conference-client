@@ -70,6 +70,7 @@ body {
   display: flex;
   flex-direction: column;
   background-color: #000;
+  overflow: hidden;
 }
 
 .videos-grid {
@@ -80,6 +81,7 @@ body {
   gap: 10px;
   padding: 15px;
   overflow: auto;
+  min-height: 0;
 }
 
 .videos-grid[style*="display: block"] {
@@ -234,15 +236,15 @@ video {
 
 .controls {
   background-color: #222;
-  padding: 15px;
+  padding: 12px;
   display: flex;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   border-top: 1px solid #333;
 }
 
 .control-btn {
-  padding: 10px 15px;
+  padding: 8px 12px;
   background-color: #333;
   color: white;
   border: none;
@@ -251,6 +253,11 @@ video {
   font-size: 12px;
   font-weight: bold;
   transition: background-color 0.3s;
+}
+
+.control-btn-small {
+  padding: 6px 10px;
+  font-size: 11px;
 }
 
 .control-btn:hover {
@@ -294,6 +301,15 @@ video {
   padding: 12px;
   font-size: 13px;
   border-bottom: 1px solid #333;
+  background-color: #1a1a1a;
+}
+
+.room-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid #333;
   background-color: #1a1a1a;
 }
 
